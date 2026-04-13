@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Elite Study OS - 8 Day Auto</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #f8fafc;
+            --accent: #3b82f6;
+            --success: #22c55e;
+            --danger: #ef4444;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 600px;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        h1 { margin: 0; color: var(--accent); }
+        #date-display { opacity: 0.6; font-size: 0.9em; }
+
+        .section-card {
+            background: var(--card);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+
+        .shift-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid #334155;
+        }
+
+        .target-input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #475569;
+            background: #0f172a;
+            color: white;
+        }
+
+        button {
+            padding: 10px 20px;
+            border-radius: 6px;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        .btn-add { background: var(--success); color: white; }
+        .btn-save { background: var(--accent); color: white; width: 100%; margin-top: 10px; }
+
+        ul { list-style: none; padding: 0; }
+        .target-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: #334155;
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 8px;
+        }
+
+        .delete-btn { background: none; color: var(--danger); font-size: 1.2em; }
+
+        .stats-bar {
+            text-align: center;
+            font-size: 1.2em;
+            font-weight: bold;
+            color: var(--success);
+        }
+
+        .history-item {
+            font-size: 0.85em;
+            opacity: 0.7;
+            padding: 5px 0;
+            border-bottom: 1px dotted #475569;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1 id="rota-display-title">Rota 1: Active</h1>
+        <div id="date-display"></div>
+    </header>
+
+    <div class="section-card">
+        <h3>📅 Current Shifts</h3>
+        <div id="schedule-container"></div>
+        <div class="stats-bar">Weekly Total: <span id="weekly-total">0.0</span> hrs</div>
+        <button class="btn-save" onclick="saveProgress()">💾 SAVE PROGRESS</button>
+    </div>
+
+    <div class="section-card">
+        <h3>🎯 Next Day Strategy</h3>
+        <div class="target-input-group">
+            <input type="text" id="target-input" placeholder="Enter tomorrow's goal...">
+            <button class="btn-add" onclick="addTarget()">ADD</button>
+        </div>
+        <ul id="target-list"></ul>
+    </div>
+
+    <div class="section-card">
+        <h3>📜 History & Archives</h3>
+        <div id="history-list"></div>
+    </div>
+</div>
+
+<script>
+    const shiftData = [
+        { name: "Morning D1", tasks: [{n:"Office", h:3}, {n:"Study 1", h:3}, {n:"Study 2", h:1.5}] },
+        { name: "Morning D2", tasks: [{n:"Office", h:3}, {n:"Study 1", h:3}, {n:"Study 2", h:1.5}] },
+        { name: "Evening D3", tasks: [{n:"Study 1", h:2.5}, {n:"Study 2", h:3.5}, {n:"Office", h:3}] },
+        { name: "Evening D4", tasks: [{n:"Study 1", h:2.5}, {n:"Study 2", h:3.5}, {n:"Office", h:3}] },
+        { name: "Night 1st", tasks: [{n:"Study 1", h:2.5}, {n:"Study 2", h:4.5}, {n:"Office", h:3}] },
+        { name: "Night 2nd", tasks: [{n:"Study 1", h:3}, {n:"Study 2", h:2.5}, {n:"Office", h:3}] },
+        { name: "Off Day", tasks: [{n:"Study 1", h:3}, {n:"Study 2", h:2.5}] },
+        { name: "General", tasks: [{n:"Study 1", h:3}, {n:"Study 2", h:3.5}] }
+    ];
+
+    window.onload = () => {
+        checkAutomaticRotation();
+        
+        const curRota = localStorage.getItem('rota_num') || 1;
+        document.getElementById('rota-display-title').innerText = `Rota ${curRota}: Active`;
+        document.getElementById('date-display').innerText = new Date().toDateString();
+
+        renderUI();
+        renderTargets();
+        renderHistory();
+        loadProgress();
+    };
+
+    // --- AUTOMATIC 8-DAY LOGIC ---
+    function checkAutomaticRotation() {
+        const startDateStr = localStorage.getItem('rota_start_date');
+        const today = new Date();
+
+        if (!startDateStr) {
+            localStorage.setItem('rota_start_date', today.toISOString());
+            localStorage.setItem('rota_num', 1);
+            return;
+        }
+
+        const startDate = new Date(startDateStr);
+        const diffDays = Math.floor((today - startDate) / (1000 * 60 * 60 * 24));
+
+        if (diffDays >= 8) {
+            autoArchiveAndReset();
+        }
+    }
+
+    function autoArchiveAndReset() {
+        const total = document.getElementById('weekly-total').innerText;
+        const currentNum = parseInt(localStorage.getItem('rota_num') || 1);
+        const history = JSON.parse(localStorage.getItem('rota_history') || '[]');
+
+        history.push({ rota: currentNum, hours: total, date: new Date().toLocaleDateString() });
+        
+        localStorage.setItem('rota_history', JSON.stringify(history));
+        localStorage.setItem('rota_num', currentNum + 1);
+        localStorage.setItem('rota_start_date', new Date().toISOString());
+        localStorage.removeItem('rota_progress'); 
+        
+        location.reload();
+    }
+
+    // --- NEXT DAY TARGETS LOGIC ---
+    function addTarget() {
+        const input = document.getElementById('target-input');
+        if (!input.value.trim()) return;
+        const targets = JSON.parse(localStorage.getItem('study_targets') || '[]');
+        targets.push({ id: Date.now(), text: input.value, done: false });
+        localStorage.setItem('study_targets', JSON.stringify(targets));
+        input.value = '';
+        renderTargets();
+    }
+
+    function renderTargets() {
+        const list = document.getElementById('target-list');
+        const targets = JSON.parse(localStorage.getItem('study_targets') || '[]');
+        list.innerHTML = targets.map(t => `
+            <li class="target-item">
+                <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTarget(${t.id})">
+                <span style="flex:1; ${t.done ? 'text-decoration:line-through; opacity:0.5' : ''}">${t.text}</span>
+                <button class="delete-btn" onclick="deleteTarget(${t.id})">✕</button>
+            </li>
+        `).join('');
+    }
+
+    function toggleTarget(id) {
+        let targets = JSON.parse(localStorage.getItem('study_targets'));
+        targets = targets.map(t => t.id === id ? {...t, done: !t.done} : t);
+        localStorage.setItem('study_targets', JSON.stringify(targets));
+        renderTargets();
+    }
+
+    function deleteTarget(id) {
+        let targets = JSON.parse(localStorage.getItem('study_targets'));
+        targets = targets.filter(t => t.id !== id);
+        localStorage.setItem('study_targets', JSON.stringify(targets));
+        renderTargets();
+    }
+
+    // --- PROGRESS & UI ---
+    function saveProgress() {
+        const checks = Array.from(document.querySelectorAll('.t-check')).map(c => c.checked);
+        localStorage.setItem('rota_progress', JSON.stringify(checks));
+        updateTotal();
+        alert("Progress saved!");
+    }
+
+    function loadProgress() {
+        const saved = JSON.parse(localStorage.getItem('rota_progress'));
+        if (saved) {
+            const checks = document.querySelectorAll('.t-check');
+            saved.forEach((val, i) => { if(checks[i]) checks[i].checked = val; });
+        }
+        updateTotal();
+    }
+
+    function updateTotal() {
+        let total = 0;
+        document.querySelectorAll('.t-check:checked').forEach(c => total += parseFloat(c.dataset.hrs));
+        document.getElementById('weekly-total').innerText = total.toFixed(1);
+    }
+
+    function renderUI() {
+        const container = document.getElementById('schedule-container');
+        container.innerHTML = shiftData.map((s, idx) => `
+            <div style="margin-bottom:15px;">
+                <strong style="color:var(--accent)">${s.name}</strong>
+                ${s.tasks.map(t => `
+                    <div class="shift-row">
+                        <span>${t.n} (${t.h}h)</span>
+                        <input type="checkbox" class="t-check" data-hrs="${t.h}" onchange="updateTotal()">
+                    </div>
+                `).join('')}
+            </div>
+        `).join('');
+    }
+
+    function renderHistory() {
+        const history = JSON.parse(localStorage.getItem('rota_history') || '[]');
+        document.getElementById('history-list').innerHTML = history.length ? 
+            history.reverse().map(h => `<div class="history-item">Rota ${h.rota}: ${h.hours} hrs (${h.date})</div>`).join('') : 
+            'No history yet.';
+    }
+</script>
+
+</body>
+</html>
